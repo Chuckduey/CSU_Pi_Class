@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11,11,11,0.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1400px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.sub { color: var(--ink-2); }
+.conn { margin-left: auto; color: var(--ink-2); font-size: 13px; }
+.conn.bad { color: var(--critical); font-weight: 600; }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px; margin-bottom: 16px;
+}
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.card-head .sub { font-size: 13px; }
+.controls { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+button {
+  font: inherit; font-size: 13px; color: var(--ink); background: transparent;
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+button:hover { background: var(--grid); }
+.controls button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.tile {
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  text-align: left; background: transparent; cursor: pointer; display: block; width: 100%;
+}
+.tile.off { opacity: 0.4; }
+.tile .name { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.swatch { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.tile .val { font-size: 26px; font-weight: 600; margin: 2px 0; }
+.tile .val small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.tile .meta { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chart-wrap { position: relative; height: 340px; }
+.note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+.traces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tcol { border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 0; }
+.tcol-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
+.tcol-head .title { flex: 1; min-width: 0; }
+.tcol-head .title div:first-child { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.tcol-head .host { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.tmeta { font-size: 12px; color: var(--ink-2); margin-bottom: 8px; min-height: 18px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-left: 4px; }
+.badge.changed { background: var(--warning); color: #0b0b0b; }
+.badge.running { border: 1px solid var(--axis); color: var(--ink-2); }
+ol.hops { list-style: none; margin: 0; padding: 0; }
+.hoprow { display: grid; grid-template-columns: 22px 26px 1fr auto; gap: 0 6px; align-items: center; position: relative; min-height: 40px; }
+.hoprow .num { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.node-cell { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }
+.node-cell::before {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px;
+  margin-left: -1px; background: var(--axis);
+}
+.hoprow:first-child .node-cell::before { top: 50%; }
+.hoprow:last-child .node-cell::before { bottom: 50%; }
+.node {
+  position: relative; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border);
+}
+.node.star {
+  background: var(--surface); box-shadow: none; border: none; width: auto; height: auto;
+  font-weight: 700; font-size: 18px; line-height: 1; color: var(--muted); padding: 0 2px;
+}
+.node.dest { width: 20px; height: 20px; }
+.hop-ip { font-size: 13px; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.hop-ip .probes { display: block; font-size: 11px; color: var(--muted); }
+.hop-ip .jump { display: block; font-size: 11px; font-weight: 600; color: var(--ink); }
+.hop-ms { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hop-ms .loss { display: block; font-size: 11px; font-weight: 400; color: var(--ink-2); }
+.hop-ms .loss.bad { color: var(--critical); font-weight: 600; }
+.hoprow.stale { opacity: 0.4; }
+.hoprow.flag { background: color-mix(in srgb, var(--warning) 14%, transparent); border-radius: 6px; }
+.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin-top: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+@media (max-width: 1000px) {
+  .tiles, .traces { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .tiles, .traces { grid-template-columns: minmax(0, 1fr); }
+  .chart-wrap { height: 260px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Network Dashboard</h1>
+    <span class="sub">Live ping and traceroute from this computer</span>
+    <span class="conn" id="conn">connecting…</span>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Ping time</h2>
+      <span class="sub">every second · <b>*</b> = no reply, drawn at the last good ping time</span>
+      <div class="controls" id="windows">
+        <button data-win="120">2 min</button>
+        <button data-win="300" aria-pressed="true">5 min</button>
+        <button data-win="900">15 min</button>
+        <button data-win="3600">1 hr</button>
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="chart-wrap"><canvas id="pingChart" aria-label="Ping time per service over time"></canvas></div>
+    <div class="note">Click a tile to hide or show that service. Loss and average cover the selected time window.</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Traceroute</h2>
+      <span class="sub" id="traceSub">each service re-traced automatically</span>
+      <div class="controls"><button id="traceAll">Trace all now</button></div>
+    </div>
+    <div class="traces" id="traces"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--good)"></i>&lt; 30 ms</span>
+      <span><i class="dot" style="background:var(--warning)"></i>30–100 ms</span>
+      <span><i class="dot" style="background:var(--serious)"></i>&gt; 100 ms</span>
+      <span><b style="color:var(--muted)">*</b> hop didn't answer</span>
+      <span><i class="dot" style="background:color-mix(in srgb, var(--warning) 40%, transparent)"></i>highlighted = latency jump ≥ 40 ms or ≥ 20% loss</span>
+    </div>
+    <div class="note">
+      A <b>*</b> in the middle of a route is often normal: many routers don't answer traceroute but still forward traffic.
+      It's a problem when the <b>*</b>s (or a latency jump) carry on through every hop after it — that's where the network is acting up.
+      "Loss" is measured across the last several traces of that service.
+    </div>
+  </section>
+</main>
+
+<script>
+const COLORS = ["--s1", "--s2", "--s3", "--s4"];
+let winSec = 300;
+let lastTs = 0;
+let data = [];          // per target: {name, host, pings: [[t, ms|null]...]}
+let hidden = new Set();
+let chart, starCache = {};
+
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const fmtMs = v => v == null ? "—" : (v < 1 ? "<1" : v < 10 ? v.toFixed(1) : Math.round(v));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function starImage(color) {
+  if (starCache[color]) return starCache[color];
+  const c = document.createElement("canvas"), dpr = window.devicePixelRatio || 1, s = 26;
+  c.width = c.height = s * dpr; c.style.width = c.style.height = s + "px";
+  const g = c.getContext("2d");
+  g.scale(dpr, dpr);
+  g.font = "900 34px system-ui, sans-serif";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  // surface-colored ring keeps the * readable on top of the other lines
+  g.lineWidth = 4; g.strokeStyle = css("--surface"); g.lineJoin = "round";
+  g.strokeText("*", s / 2, s / 2 + 7);
+  g.fillStyle = color;
+  g.fillText("*", s / 2, s / 2 + 7);
+  return starCache[color] = c;
+}
+
+function buildChart() {
+  const ctx = document.getElementById("pingChart");
+  chart = new Chart(ctx, {
+    type: "line",
+    data: {datasets: []},
+    options: {
+      animation: false, responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+      interaction: {mode: "nearest", axis: "x", intersect: false},
+      scales: {
+        x: {
+          type: "linear",
+          grid: {color: () => css("--grid")}, border: {color: () => css("--axis")},
+          ticks: {color: () => css("--muted"), maxRotation: 0, autoSkipPadding: 24, callback: v => fmtTime(v)},
+        },
+        y: {
+          beginAtZero: true, title: {display: true, text: "ms", color: () => css("--muted")},
+          grid: {color: () => css("--grid")}, border: {display: false},
+          ticks: {color: () => css("--muted")},
+        },
+      },
+      plugins: {
+        legend: {display: false},
+        tooltip: {
+          callbacks: {
+            title: items => items.length ? fmtTime(items[0].parsed.x) : "",
+            label: it => {
+              const t = data[it.dataset.targetIndex];
+              return it.dataset.outage
+                ? `${t.name}: no reply (last good ${fmtMs(it.raw.last)} ms)`
+                : `${t.name}: ${fmtMs(it.parsed.y)} ms`;
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function rebuildDatasets() {
+  const now = Date.now() / 1000, min = now - winSec;
+  const sets = [];
+  data.forEach((t, i) => {
+    const color = css(COLORS[i]);
+    const line = [], stars = [];
+    let last = null;
+    for (const [x, ms] of t.pings) {
+      if (ms == null) {
+        if (x >= min) { line.push({x, y: null}); stars.push({x, y: last ?? 0, last}); }
+      } else {
+        last = ms;
+        if (x >= min) line.push({x, y: ms});
+      }
+    }
+    const hide = hidden.has(i);
+    sets.push({targetIndex: i, data: line, borderColor: color, backgroundColor: color, borderWidth: 2,
+      pointRadius: 0, pointHoverRadius: 4, spanGaps: false, tension: 0, hidden: hide});
+    sets.push({targetIndex: i, outage: true, data: stars, showLine: false, hidden: hide,
+      pointStyle: starImage(color), pointRadius: 13, pointHoverRadius: 15, pointHitRadius: 12});
+  });
+  chart.data.datasets = sets;
+  chart.options.scales.x.min = min;
+  chart.options.scales.x.max = now;
+  chart.options.scales.x.ticks.stepSize = winSec / 5;
+  chart.update("none");
+}
+
+function renderTiles() {
+  const now = Date.now() / 1000, min = now - winSec;
+  document.getElementById("tiles").innerHTML = data.map((t, i) => {
+    const inWin = t.pings.filter(p => p[0] >= min);
+    const ok = inWin.filter(p => p[1] != null).map(p => p[1]);
+    const loss = inWin.length ? 100 * (inWin.length - ok.length) / inWin.length : 0;
+    const avg = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
+    const cur = t.pings.length ? t.pings[t.pings.length - 1][1] : undefined;
+    // streak of consecutive misses at the end
+    let miss = 0;
+    for (let k = t.pings.length - 1; k >= 0 && t.pings[k][1] == null; k--) miss++;
+    let st;
+    if (cur === undefined) st = ["--muted", "Waiting"];
+    else if (miss >= 3) st = ["--critical", `Down ${miss}s`];
+    else if (miss > 0 || loss >= 5) st = ["--serious", "Dropping"];
+    else if (cur > 100) st = ["--warning", "Slow"];
+    else st = ["--good", "OK"];
+    const curTxt = cur == null ? "*" : fmtMs(cur);
+    return `<button class="tile ${hidden.has(i) ? "off" : ""}" data-i="${i}" aria-pressed="${!hidden.has(i)}">
+      <div class="name"><span class="swatch" style="background:var(${COLORS[i]})"></span>${esc(t.name)}
+        <span style="margin-left:auto" class="status"><i class="dot" style="background:var(${st[0]})"></i>${st[1]}</span></div>
+      <div class="val">${curTxt}${cur == null ? "" : " <small>ms</small>"}</div>
+      <div class="meta">avg ${fmtMs(avg)} ms · max ${ok.length ? fmtMs(Math.max(...ok)) : "—"} ms · loss ${loss.toFixed(loss && loss < 10 ? 1 : 0)}%</div>
+    </button>`;
+  }).join("");
+}
+
+function latColor(v) {
+  return v < 30 ? "--good" : v < 100 ? "--warning" : "--serious";
+}
+
+function renderTraces(state) {
+  const el = document.getElementById("traces");
+  el.innerHTML = state.targets.map((t, i) => {
+    const tr = t.trace;
+    // While a trace runs, show fresh hops live and keep the rest of the previous trace dimmed.
+    const live = tr.running ? tr.live_hops : [];
+    const prev = tr.hops || [];
+    const rows = [];
+    const n = Math.max(live.length, prev.length);
+    for (let k = 0; k < n; k++) rows.push(k < live.length ? {...live[k], stale: false} : {...prev[k], stale: tr.running});
+    let meta = "";
+    if (tr.running) meta = `<span class="badge running">tracing… hop ${live.length}</span>`;
+    if (tr.finished) meta = `last trace ${fmtTime(tr.finished)}` + meta;
+    if (tr.path_changed) meta += `<span class="badge changed">path changed</span>`;
+    if (tr.error) meta += ` <span style="color:var(--critical)">${esc(tr.error)}</span>`;
+
+    let prevAvg = null;
+    const lastIdx = rows.length - 1;
+    const hopsHtml = rows.map((h, k) => {
+      const got = h.rtts.filter(r => r != null);
+      const avg = got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
+      const st = t.hop_stats[h.hop];
+      const isDest = k === lastIdx && !tr.running && avg != null;
+      let jump = "";
+      if (avg != null && prevAvg != null && avg - prevAvg >= 40) jump = `+${Math.round(avg - prevAvg)} ms jump`;
+      if (avg != null) prevAvg = avg;
+      // answers sometimes, drops sometimes; need a few traces before one dropped probe means anything
+      const lossBad = st && t.traces_kept >= 3 && st.loss >= 20 && avg != null;
+      const flag = jump || lossBad || (k === lastIdx && avg == null && !tr.running);
+      const node = avg == null
+        ? `<span class="node star" title="no reply">*</span>`
+        : `<span class="node ${isDest ? "dest" : ""}" style="background:var(${latColor(avg)})"></span>`;
+      const probes = h.rtts.map(r => r == null ? "*" : fmtMs(r)).join(" / ");
+      return `<li class="hoprow ${h.stale ? "stale" : ""} ${flag ? "flag" : ""}">
+        <span class="num">${h.hop}</span>
+        <span class="node-cell">${node}</span>
+        <span class="hop-ip">${h.ip ? esc(h.ip) : '<span style="color:var(--muted)">no reply</span>'}${isDest ? " · dest" : ""}
+          <span class="probes">${probes} ms</span>${jump ? `<span class="jump">▲ ${jump}</span>` : ""}
+          ${k === lastIdx && avg == null && !tr.running ? '<span class="jump">✕ destination not reached</span>' : ""}</span>
+        <span class="hop-ms">${avg == null ? "*" : fmtMs(avg) + " ms"}
+          ${st ? `<span class="loss ${lossBad ? "bad" : ""}">${st.loss}% loss</span>` : ""}</span>
+      </li>`;
+    }).join("");
+
+    return `<div class="tcol">
+      <div class="tcol-head">
+        <div class="title"><div><span class="swatch" style="background:var(${COLORS[i]})"></span>${esc(t.name)}</div>
+          <div class="host">${esc(t.host)}</div></div>
+        <button data-trace="${i}" ${tr.running ? "disabled" : ""}>Re-trace</button>
+      </div>
+      <div class="tmeta">${meta}</div>
+      ${rows.length ? `<ol class="hops">${hopsHtml}</ol>` : `<div class="empty">${tr.running ? "Starting trace…" : "No trace yet"}</div>`}
+    </div>`;
+  }).join("");
+  document.getElementById("traceSub").textContent =
+    `each service re-traced every ${state.trace_interval}s · loss over last ${state.targets[0].traces_kept || 0} traces`;
+}
+
+let failures = 0, traceSig = "";
+async function poll() {
+  const conn = document.getElementById("conn");
+  try {
+    const r = await fetch(`/api/state?since=${lastTs}`, {cache: "no-store"});
+    const state = await r.json();
+    failures = 0;
+    conn.textContent = "live · updated " + fmtTime(state.now);
+    conn.classList.remove("bad");
+    state.targets.forEach((t, i) => {
+      if (!data[i]) data[i] = {name: t.name, host: t.host, pings: []};
+      data[i].pings.push(...t.pings);
+      const cutoff = state.now - 3600;
+      while (data[i].pings.length && data[i].pings[0][0] < cutoff) data[i].pings.shift();
+      for (const p of t.pings) lastTs = Math.max(lastTs, p[0]);
+    });
+    rebuildDatasets();
+    renderTiles();
+    const sig = JSON.stringify(state.targets.map(t => [t.trace, t.hop_stats]));
+    if (sig !== traceSig) { traceSig = sig; renderTraces(state); }
+  } catch (e) {
+    failures++;
+    if (failures > 2) { conn.textContent = "dashboard server not responding"; conn.classList.add("bad"); }
+  }
+}
+
+document.getElementById("windows").addEventListener("click", e => {
+  const b = e.target.closest("button[data-win]");
+  if (!b) return;
+  winSec = +b.dataset.win;
+  document.querySelectorAll("#windows button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  rebuildDatasets(); renderTiles();
+});
+document.getElementById("tiles").addEventListener("click", e => {
+  const b = e.target.closest(".tile");
+  if (!b) return;
+  const i = +b.dataset.i;
+  hidden.has(i) ? hidden.delete(i) : hidden.add(i);
+  rebuildDatasets(); renderTiles();
+});
+document.getElementById("traces").addEventListener("click", e => {
+  const b = e.target.closest("button[data-trace]");
+  if (b) { b.disabled = true; fetch(`/api/trace?target=${b.dataset.trace}`); }
+});
+document.getElementById("traceAll").addEventListener("click", () => fetch("/api/trace?target=-1"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { starCache = {}; chart.update("none"); });
+
+buildChart();
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
